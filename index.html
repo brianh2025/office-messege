@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主管交辦事項快速紀錄 (雲端同步版)</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Inter 字型 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        /* 使用 Noto Sans TC 作為中文字型，Inter 作為英數字型 */
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+        /* 載入中遮罩 */
+        #loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            flex-direction: column;
+            gap: 1rem;
+            font-size: 1.2rem;
+            color: #333;
+            padding: 1rem;
+            text-align: center;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <!-- 載入中遮罩 -->
+    <div id="loading-overlay">
+        <svg class="animate-spin h-8 w-8 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+        <p>正在連線雲端資料庫...</p>
+    </div>
+
+    <div class="bg-white rounded-lg shadow-xl p-6 md:p-8 w-full max-w-2xl">
+        
+        <!-- 標題 -->
+        <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-800 mb-6">
+            主管交辦事項快速紀錄
+        </h1>
+
+        <!-- 紀錄表單 -->
+        <div class="space-y-4 mb-6">
+            <!-- 日期 -->
+            <div>
+                <label for="task-date" class="block text-sm font-medium text-gray-700 mb-1">紀錄日期</label>
+                <input type="date" id="task-date" name="task-date"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+            </div>
+
+            <!-- 交辦人 -->
+            <div>
+                <label for="task-assigner" class="block text-sm font-medium text-gray-700 mb-1">交辦人</label>
+                <input type="text" id="task-assigner" name="task-assigner" placeholder="例如：王經理、李總..."
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+            </div>
+
+            <!-- 交辦事項 -->
+            <div>
+                <label for="task-items" class="block text-sm font-medium text-gray-700 mb-1">交辦事項 (請條列式輸入)</label>
+                <textarea id="task-items" name="task-items" rows="5" placeholder="例如：&#10;1. 準備週三會議簡報&#10;2. 追蹤客戶A的報價單&#10;3. ..."
+                          class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+            </div>
+
+            <!-- 新增按鈕 -->
+            <button id="add-record-btn"
+                    class="w-full bg-blue-600 text-white font-semibold py-2.5 px-4 rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-150 ease-in-out">
+                新增紀錄並同步
+            </button>
+        </div>
+
+        <!-- 分隔線 -->
+        <hr class="my-6">
+
+        <!-- 目前已紀錄的項目 -->
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-semibold text-gray-700">雲端紀錄列表</h2>
+            <span id="sync-status" class="text-sm text-gray-500"></span>
+        </div>
+        <div id="records-list" class="bg-gray-50 rounded-lg p-4 min-h-[100px] max-h-[300px] overflow-y-auto border border-gray-200">
+            <!-- 紀錄會動態加到這裡 -->
+            <p id="empty-message" class="text-gray-500 text-center">尚未新增任何紀錄...</p>
+        </div>
+
+        <!-- 匯入功能 -->
+        <div class="mt-6 p-4 border border-gray-200 rounded-lg bg-gray-50">
+            <h3 class="text-lg font-semibold text-gray-700 mb-2 text-center">匯入 CSV 檔案</h3>
+            <p class="text-sm text-gray-600 text-center mb-3">請上傳包含 `紀錄日期`, `交辦人`, `交辦事項` 標頭的 CSV 檔案。</p>
+            <input type="file" id="csv-file-input" accept=".csv"
+                   class="block w-full text-sm text-gray-500
+                          file:mr-4 file:py-2 file:px-4
+                          file:rounded-lg file:border-0
+                          file:text-sm file:font-semibold
+                          file:bg-blue-50 file:text-blue-700
+                          hover:file:bg-blue-100">
+            <button id="import-csv-btn"
+                    class="w-full mt-3 bg-blue-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-150 ease-in-out">
+                開始匯入並同步
+            </button>
+        </div>
+
+        <!-- 分隔線 -->
+        <hr class="my-6">
+
+        <!-- 匯出按鈕群組 -->
+        <div class="mt-6 space-y-3">
+            <h3 class="text-lg font-semibold text-gray-700 text-center">匯出選項</h3>
+            <button id="export-all-btn"
+                    class="w-full bg-green-600 text-white font-semibold py-2.5 px-4 rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 transition duration-150 ease-in-out">
+                1. 匯出所有紀錄 (CSV)
+            </button>
+            <button id="export-today-btn"
+                    class="w-full bg-blue-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-md hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-150 ease-in-out">
+                2. 僅匯出<span class="font-bold">今日</span>紀錄 (CSV)
+            </button>
+            <button id="export-assigner-btn"
+                    class="w-full bg-gray-700 text-white font-semibold py-2.5 px-4 rounded-lg shadow-md hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition duration-150 ease-in-out">
+                3. 依<span class="font-bold">交辦人</span>匯總 (CSV)
+            </button>
+        </div>
+
+    </div>
+
+    <!-- 載入 Firebase BDK -->
+    <script type="module">
+        // 匯入 Firebase 模組
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            // 移除了 signInWithCustomToken
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            deleteDoc, 
+            doc, 
+            query, 
+            onSnapshot, 
+            setLogLevel 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 儲存從 Firestore 來的即時紀錄
+        let allRecords = [];
+        let recordsCollectionRef; // Firestore 集合的參照
+        let db; // Firestore 實體
+
+        // 獲取 DOM 元素
+        const dateInput = document.getElementById('task-date');
+        const assignerInput = document.getElementById('task-assigner');
+        const itemsInput = document.getElementById('task-items');
+        const addBtn = document.getElementById('add-record-btn');
+        const exportAllBtn = document.getElementById('export-all-btn');
+        const exportTodayBtn = document.getElementById('export-today-btn');
+        const exportAssignerBtn = document.getElementById('export-assigner-btn');
+        const recordsList = document.getElementById('records-list');
+        const emptyMessage = document.getElementById('empty-message');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const syncStatus = document.getElementById('sync-status');
+        const fileInput = document.getElementById('csv-file-input');
+        const importBtn = document.getElementById('import-csv-btn');
+
+        // 1. 自動設定今天日期
+        dateInput.value = new Date().toISOString().split('T')[0];
+
+        // 2. 監聽 "新增紀錄" 按鈕
+        addBtn.addEventListener('click', async () => {
+            // 檢查資料庫是否已連線
+            if (!recordsCollectionRef) {
+                showModal("資料庫尚未連線，請確認 Firebase 設定是否正確。");
+                return;
+            }
+            const date = dateInput.value;
+            const assigner = assignerInput.value.trim();
+            const tasks = itemsInput.value.trim();
+
+            // 基本驗證
+            if (!assigner) {
+                showModal('請輸入交辦人');
+                return;
+            }
+            if (!tasks) {
+                showModal('請輸入交辦事項');
+                return;
+            }
+
+            // 建立紀錄物件
+            const newRecord = {
+                date: date,
+                assigner: assigner,
+                tasks: tasks
+            };
+
+            // 新增到 Firebase
+            try {
+                addBtn.disabled = true;
+                addBtn.textContent = '新增中...';
+                syncStatus.textContent = '儲存中...'; 
+                await addDoc(recordsCollectionRef, newRecord);
+                
+                // 清空輸入欄 (保留日期)
+                assignerInput.value = '';
+                itemsInput.value = '';
+                assignerInput.focus(); // 方便連續輸入
+
+            } catch (error) {
+                console.error("新增失敗:", error);
+                showModal("新增紀錄失敗，請檢查網路連線。");
+            } finally {
+                addBtn.disabled = false;
+                addBtn.textContent = '新增紀錄並同步';
+            }
+        });
+
+        // 3. 監聽 "匯出所有" 按鈕
+        exportAllBtn.addEventListener('click', () => {
+            if (allRecords.length === 0) {
+                showModal('目前沒有任何紀錄可匯出');
+                return;
+            }
+            const headers = ['紀錄日期', '交辦人', '交辦事項'];
+            exportToCSV(allRecords, '主管交辦事項_全部', headers);
+        });
+
+        // 3b. 監聽 "匯出今日" 按鈕 (每天匯總)
+        exportTodayBtn.addEventListener('click', () => {
+            const today = new Date().toISOString().split('T')[0];
+            const todayRecords = allRecords.filter(r => r.date === today);
+
+            if (todayRecords.length === 0) {
+                showModal('目前沒有 *今日* 的紀錄可匯出');
+                return;
+            }
+            const headers = ['紀錄日期', '交辦人', '交辦事項'];
+            exportToCSV(todayRecords, `主管交辦事項_${today}`, headers);
+        });
+
+        // 3c. 監聽 "依交辦人匯總" 按鈕 (每個交辦匯總)
+        exportAssignerBtn.addEventListener('click', () => {
+            if (allRecords.length === 0) {
+                showModal('目前沒有任何紀錄可匯出');
+                return;
+            }
+            
+            // 複製並排序：主要依交辦人，次要依日期
+            const sortedRecords = [...allRecords].sort((a, b) => {
+                const assignerCompare = a.assigner.localeCompare(b.assigner, 'zh-Hant');
+                if (assignerCompare !== 0) {
+                    return assignerCompare;
+                }
+                // 若交辦人相同，則依日期排序
+                return a.date.localeCompare(b.date);
+            });
+
+            // 調整標頭順序，將 "交辦人" 放第一欄
+            const headers = ['交辦人', '紀錄日期', '交辦事項'];
+            exportToCSV(sortedRecords, '主管交辦事項_依交辦人', headers);
+        });
+
+        // 4. 更新畫面上的紀錄列表 (現在由 onSnapshot 觸發)
+        function renderRecords(records) {
+            // 清空列表
+            recordsList.innerHTML = '';
+
+            if (records.length === 0) {
+                recordsList.appendChild(emptyMessage);
+                return;
+            }
+
+            // 倒序排列，最新的在最上面 (Firebase 預設是舊到新)
+            const reversedRecords = [...records].reverse();
+
+            reversedRecords.forEach(record => {
+                const recordEl = document.createElement('div');
+                recordEl.className = 'bg-white p-3 rounded-lg shadow-sm border border-gray-200 mb-3';
+                
+                // 將 \n 轉換為 <br> 以便 HTML 顯示
+                const tasksHtml = record.tasks.replace(/\n/g, '<br>');
+
+                recordEl.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <p class="font-semibold text-gray-800">${record.assigner} <span class="font-normal text-gray-600">(${record.date})</span></p>
+                            <div class="mt-2 text-gray-700 text-sm">${tasksHtml}</div>
+                        </div>
+                        <button data-id="${record.firestoreId}" class="remove-btn text-red-500 hover:text-red-700 text-sm font-medium ml-2 p-1">&times; 刪除</button>
+                    </div>
+                `;
+                
+                // 加上刪除按鈕的事件監聽
+                recordEl.querySelector('.remove-btn').addEventListener('click', (e) => {
+                    const id = e.currentTarget.dataset.id;
+                    removeRecord(id);
+                });
+
+                recordsList.appendChild(recordEl);
+            });
+        }
+
+        // 5. 刪除特定紀錄 (改為刪除 Firebase 文件)
+        async function removeRecord(firestoreId) {
+            if (!firestoreId) return;
+            try {
+                syncStatus.textContent = '刪除中...'; 
+                // 取得要刪除的文件的參照
+                const docRef = doc(recordsCollectionRef, firestoreId);
+                // 刪除文件
+                await deleteDoc(docRef);
+                // onSnapshot 會自動更新畫面，不需手動呼叫 renderRecords
+            } catch (error) {
+                console.error("刪除失敗:", error);
+                showModal("刪除紀錄失敗，請檢查網路連線。");
+            }
+        }
+
+        // 6. 匯出 CSV 的核心功能 (不變)
+        function exportToCSV(data, baseFilename, headers) {
+            
+            const escapeCSV = (field) => {
+                if (field === null || field === undefined) {
+                    return '';
+                }
+                let str = String(field);
+                if (str.includes(',') || str.includes('\n') || str.includes('"')) {
+                    str = '"' + str.replace(/"/g, '""') + '"';
+                }
+                return str;
+            };
+
+            const csvRows = [headers.join(',')];
+            
+            const dataKeys = headers.map(h => {
+                if (h === '紀錄日期') return 'date';
+                if (h === '交辦人') return 'assigner';
+                if (h === '交辦事項') return 'tasks';
+                return '';
+            });
+
+            data.forEach(record => {
+                const row = dataKeys.map(key => escapeCSV(record[key]));
+                csvRows.push(row.join(','));
+            });
+
+            const csvString = csvRows.join('\n');
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const blob = new Blob([bom, csvString], { type: 'text/csv;charset=utf-8;' });
+            
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            
+            link.setAttribute('href', url);
+            const isoDate = new Date().toISOString().split('T')[0];
+            link.setAttribute('download', `${baseFilename}_${isoDate}.csv`);
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // 7. 簡易的提示視窗 (不變)
+        function showModal(message) {
+            if (document.querySelector('.app-modal')) {
+                return;
+            }
+
+            const modalOverlay = document.createElement('div');
+            modalOverlay.className = 'app-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4';
+            
+            modalOverlay.innerHTML = `
+                <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-sm text-center">
+                    <p class="text-gray-800 text-lg mb-4">${message}</p>
+                    <button class="modal-close-btn bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 focus:outline-none">
+                        確定
+                    </button>
+                </div>
+            `;
+
+            modalOverlay.querySelector('.modal-close-btn').addEventListener('click', () => {
+                document.body.removeChild(modalOverlay);
+            });
+
+            modalOverlay.addEventListener('click', (e) => {
+                if (e.target === modalOverlay) {
+                    document.body.removeChild(modalOverlay);
+                }
+            });
+            
+            document.body.appendChild(modalOverlay);
+            modalOverlay.querySelector('.modal-close-btn').focus();
+        }
+
+        // --- 匯入 CSV 相關功能 (8, 9, 10) ---
+
+        // 8. 監聽 "開始匯入" 按鈕
+        importBtn.addEventListener('click', handleImport);
+
+        // 9. 處理 CSV 匯入
+        async function handleImport() {
+            const file = fileInput.files[0];
+            if (!file) {
+                showModal('請先選擇一個 CSV 檔案');
+                return;
+            }
+
+            if (!recordsCollectionRef) {
+                showModal('資料庫尚未連線，請確認 Firebase 設定是否正確。');
+                return;
+            }
+
+            importBtn.disabled = true;
+            importBtn.textContent = '匯入中，請稍候...';
+            syncStatus.textContent = '匯入中...';
+
+            try {
+                const csvText = await file.text();
+                const recordsToUpload = parseCSV(csvText);
+
+                if (recordsToUpload.length === 0) {
+                    showModal('檔案為空或格式不正確。請確認標頭包含 "紀錄日期", "交辦人", "交辦事項"');
+                    return;
+                }
+
+                // 逐筆新增到 Firestore
+                let importedCount = 0;
+                for (const record of recordsToUpload) {
+                    // 基礎驗證
+                    if (record.date && record.assigner && record.tasks) {
+                        await addDoc(recordsCollectionRef, record);
+                        importedCount++;
+                    } else {
+                        console.warn('Skipping invalid record:', record);
+                    }
+                }
+                
+                showModal(`成功匯入 ${importedCount} 筆紀錄！`);
+                fileInput.value = ''; // 清空檔案輸入
+
+            } catch (error) {
+                console.error("匯入失敗:", error);
+                showModal("匯入失敗：" + error.message);
+            } finally {
+                importBtn.disabled = false;
+                importBtn.textContent = '開始匯入並同步';
+                // onSnapshot 會自動更新 syncStatus
+            }
+        }
+
+        // 10. 解析 CSV 文字
+        function parseCSV(text) {
+            const records = [];
+            const lines = text.trim().replace(/\r\n/g, '\n').split('\n'); // 標準化換行
+            if (lines.length < 2) return []; // 至少需要 標頭 + 1行資料
+
+            // 移除 BOM (若有)
+            if (lines[0].charCodeAt(0) === 0xFEFF) {
+                lines[0] = lines[0].substring(1);
+            }
+
+            const headers = lines[0].split(',').map(h => h.trim());
+            const dateIndex = headers.indexOf('紀錄日期');
+            const assignerIndex = headers.indexOf('交辦人');
+            const tasksIndex = headers.indexOf('交辦事項');
+
+            if (dateIndex === -1 || assignerIndex === -1 || tasksIndex === -1) {
+                console.error('CSV 標頭不符');
+                return []; // 回傳空陣列，由 handleImport 顯示錯誤
+            }
+
+            // 這個 Regex 簡易處理被引號包住的欄位
+            const regex = /(?:^|,)(?:"([^"]*(?:""[^"]*)*)"|([^",\n\r]*))/g;
+
+            for (let i = 1; i < lines.length; i++) {
+                if (lines[i].trim() === '') continue; // 跳過空行
+
+                const values = [];
+                let match;
+                while (match = regex.exec(lines[i])) {
+                    // 處理引號欄位 (match[1]) 或非引號欄位 (match[2])
+                    let value = match[1] ? match[1].replace(/""/g, '"') : match[2];
+                    values.push(value.trim());
+                }
+
+                if (values.length >= headers.length) {
+                        const record = {
+                        date: values[dateIndex] || '',
+                        assigner: values[assignerIndex] || '',
+                        tasks: values[tasksIndex] || ''
+                    };
+                    // 確保主要欄位都有資料
+                    if (record.date && record.assigner && record.tasks) {
+                        records.push(record);
+                    }
+                }
+            }
+            return records;
+        }
+
+        // --- END: 匯入 CSV 相關功能 ---
+
+
+        // 11. Firebase 初始化與認證 (已修改為可發布版本)
+        async function initializeFirebase() {
+            try {
+                // ----------------------------------------------------------------------
+                // --- 步驟 1: 請貼上您自己的 Firebase 專案設定 ---
+                //
+                // 1. 前往 https://console.firebase.google.com/ 建立您的專案
+                // 2. 在專案設定中，找到 "Web 應用程式" (</>)
+                // 3. 複製 `firebaseConfig` 物件，貼在下面
+                // 4. 請參考 `INSTRUCTIONS.md` 檔案的完整說明
+                // ----------------------------------------------------------------------
+                
+                const firebaseConfig = {
+                    apiKey: "AIzaSyDKRg2XKll0C8EVjikai0k7kL8_BEbBX5I",
+                    authDomain: "messege-b9d9b.firebaseapp.com",
+                    projectId: "messege-b9d9b",
+                    storageBucket: "messege-b9d9b.firebasestorage.app",
+                    messagingSenderId: "754538247275",
+                    appId: "1:754538247275:web:54d0fbaac8e8191c9bed2e",
+                    measurementId: "G-NY8SCQPYKZ"
+                };
+
+                // ----------------------------------------------------------------------
+                // (貼上後，下方的程式碼請勿修改)
+                // ----------------------------------------------------------------------
+
+                // 檢查設定是否已填寫
+                if (firebaseConfig.apiKey === "YOUR_API_KEY") {
+                    loadingOverlay.innerHTML = `
+                        <p style="font-size: 1.2rem; font-weight: bold; color: #dc2626;">尚未設定 Firebase!</p>
+                        <p style="font-size: 0.9rem; max-width: 300px; margin-top: 1rem; text-align: center; color: #333;">
+                            請用程式碼編輯器打開此 .html 檔案，<br>
+                            找到 <code>initializeFirebase</code> 函式，<br>
+                            並貼上您自己的 <code>firebaseConfig</code>。<br><br>
+                            (請參考 <code>INSTRUCTIONS.md</code> 說明檔)
+                        </p>
+                    `;
+                    console.error("Firebase 設定尚未填寫");
+                    showModal("尚未設定 Firebase。請依照說明文件或程式碼註解，填入您的 firebaseConfig。");
+                    return; // 終止執行
+                }
+
+                // 初始化 Firebase
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                const auth = getAuth(app);
+                
+                syncStatus.textContent = '連線中...';
+                // 設定 Firestore 日誌級別 (可選)
+                setLogLevel('Debug');
+
+                // 監聽認證狀態
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        // 用戶已登入
+                        console.log("Firebase 認證成功, User ID:", user.uid);
+                        // --- 簡化後的資料庫路徑 ---
+                        // 資料將儲存在 'users/[您的用戶ID]/task_records' 集合中
+                        recordsCollectionRef = collection(db, 'users', user.uid, 'task_records');
+                        // 啟動即時監聽器
+                        setupFirebaseListener();
+                    } else {
+                        // 用戶未登入，執行匿名登入
+                        console.log("用戶未登入，嘗試匿名登入...");
+                        signInAnonymously(auth).catch((error) => {
+                            console.error("匿名登入失敗:", error);
+                            loadingOverlay.textContent = "認證失敗，請重試。";
+                        });
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase 初始化失敗:", error);
+                loadingOverlay.textContent = "無法連線到雲端資料庫。";
+                showModal("Firebase 初始化失敗：" + error.message);
+            }
+        }
+
+        // 12. 設定 Firebase 即時監聽器
+        function setupFirebaseListener() {
+            if (!recordsCollectionRef) return;
+
+            // 監聽 'task_records' 集合的變動
+            onSnapshot(recordsCollectionRef, (snapshot) => {
+                console.log("接收到資料庫更新...");
+                // 將 snapshot 轉換為陣列，並包含 firestoreId
+                allRecords = snapshot.docs.map(doc => ({
+                    ...doc.data(),
+                    firestoreId: doc.id // 儲存 Firestore 文件 ID 以便刪除
+                }));
+
+                // 更新畫面
+                renderRecords(allRecords);
+                
+                syncStatus.innerHTML = '<span class="text-green-600 font-medium">&check; 已同步</span>';
+                // 隱藏載入中遮罩
+                if (loadingOverlay) {
+                    loadingOverlay.style.display = 'none';
+                }
+
+            }, (error) => {
+                console.error("監聽資料失敗:", error);
+                showModal("無法即時同步資料，請檢查網路連線。");
+                loadingOverlay.textContent = "無法連線到雲端資料庫。";
+                syncStatus.innerHTML = '<span class="text-red-600 font-medium">&times; 同步失敗</span>';
+            });
+        }
+
+        // 啟動 Firebase
+        initializeFirebase();
+
+    </script>
+</body>
+</html>
